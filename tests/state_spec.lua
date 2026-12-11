@@ -139,6 +139,14 @@ test("fields missing from an older save get their defaults", function()
     eq(m.players[2].casts[1], 1)
 end)
 
+test("a Magic match saved before whose turn was tracked starts with the first player in the game", function()
+    local saved = load_save("0.1.0.lua")
+    eq(saved.match.current, nil, "0.1.0 did not save it")
+    eq(load(saved).match.current, 1)
+    saved.match.players[1].out = true
+    eq(load(saved).match.current, 2, "the first player still in the game")
+end)
+
 test("a finished match never comes back", function()
     local saved = load_save("0.1.0.lua")
     saved.match.finished = { at = 10 }

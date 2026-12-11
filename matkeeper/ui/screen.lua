@@ -789,6 +789,7 @@ function Screen:block_view(i)
         on_menu = function() self:open_player_menu(i) end,
         on_markers = function() self:open_markers(i) end,
         on_commander = function() self:open_markers(i, 1, "commander") end,
+        on_pass = function() self:pass_turn() end,
         map = self.table_map,
     }
     if self.roll then
@@ -987,12 +988,12 @@ function Screen:open_menu(page)
     rows[#rows + 1] = { label = t.dice, icon = "d20", on_tap = function() self:open_dice() end }
     rows[#rows + 1] = { label = t.coins, icon = "coins", on_tap = function() self:open_coins() end }
     if match:kind() == "score" then
-        rows[#rows + 1] = { label = t.next_turn, icon = "chevron_right", value = string.format(t.turn, match.turn), value_face = "sans", value_px = 15, on_tap = function()
-            match:next_turn()
-            self:save()
-            self:update_table()
+        rows[#rows + 1] = { label = t.pass_turn, icon = "chevron_right", value = string.format(t.turn, match.turn), value_face = "sans", value_px = 15, on_tap = function()
+            self:pass_turn()
             self:open_menu(page)
         end }
+        local current = match.players[match.current]
+        rows[#rows + 1] = { label = t.whose_turn, icon = "triangle", value = current and current.name or "", value_face = "sans", value_px = 15, on_tap = function() self:open_whose_turn() end }
         local function holder(name)
             local p = match.states[name]
             return p and match.players[p] and match.players[p].name or t.nobody
@@ -1027,6 +1028,35 @@ function Screen:open_menu(page)
         on_rotate = self:rotate_dialogs(),
         buttons = { { text = t.close, style = "filled", on_tap = function() self:close_dialog() end } },
     }, self:table_seat(), nil, function() self:open_menu(page) end)
+end
+
+-- Magic: the turn goes to the next player still in the game, clockwise.
+function Screen:pass_turn()
+    if self:commit_pending() then
+        return
+    end
+    self.match:pass_turn_magic()
+    self:save()
+    self:update_table()
+end
+
+-- Who plays now, chosen from the players still in the game, without counting a turn.
+function Screen:open_whose_turn()
+    local match, t = self.match, self.t
+    local rows = {}
+    for i, p in ipairs(match.players) do
+        if not p.out then
+            rows[#rows + 1] = { label = p.name, radio = true, selected = match.current == i, on_tap = function()
+                match:set_current(i)
+                self:save()
+                self:update_table()
+                self:open_menu()
+            end }
+        end
+    end
+    self:open_modal(Dialogs.list{ title = t.whose_turn, rows = rows, on_rotate = self:rotate_dialogs(),
+        buttons = { { text = t.back, style = "outline", on_tap = function() self:open_menu() end } } },
+        self:table_seat(), nil, function() self:open_whose_turn() end)
 end
 
 function Screen:open_holder(name)

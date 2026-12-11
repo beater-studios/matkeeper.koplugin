@@ -41,7 +41,8 @@ end
 
 -- opts: match, i, t (strings), pending (delta not yet committed), on_change(delta), on_keypad(),
 -- on_menu(), on_markers(), roll ({ value, winner } while drawing who starts), map (the table in
--- miniature, for commander damage by seat) and on_commander().
+-- miniature, for commander damage by seat), on_commander(), and on_pass(), which puts a pass button in the
+-- block of the player whose turn it is.
 function Blocks.magic(o)
     return { draw = function(_, ctx)
         local bb, w, h = ctx.bb, ctx.w, ctx.h
@@ -50,6 +51,12 @@ function Blocks.magic(o)
         local m = s(2)
         local u = math.min(w, h)
         Draw.card(bb, m, m, w - 2 * m, h - 2 * m, o.roll and o.roll.winner)
+        -- Whose turn it is: a second, thick line inside the card, seen from across the table.
+        -- Read when drawing, so the block follows the turn after a pass without being built again.
+        local active = o.on_pass and match.current == i and not p.out and not o.roll
+        if active then
+            Draw.border(bb, m + s(10), m + s(10), w - 2 * m - s(20), h - 2 * m - s(20), s(4), Draw.BLACK, s(10))
+        end
         local plate_h = clamp(u * 0.12, s(26), s(34))
         local plate_face = Draw.face("bold", plate_h * 0.52)
         local name = p.name
@@ -60,19 +67,27 @@ function Blocks.magic(o)
         -- Commander damage by seat, in the top right corner: the table as this player sees it. It takes the
         -- larger of two free spaces, beside the life total (above the + mark, clear of a pending change)
         -- or above it, measured with a two-digit total so it does not change size as life goes up and down.
-        local map_w, map_h = 0, 0
+        local map_w, map_h, map_y = 0, 0, py
         local show_map = o.map and match:rules().commander_damage and not p.out and not o.roll
+        local name_w = Draw.text_width(name, plate_face) + plate_h * 1.6
         if show_map then
             local ref = math.min((h - 2 * reserve) * 0.82, w * 0.46)
             local ref_w = Draw.text_width("88", Draw.face("serif", ref))
             local right = w - m - s(14)
             local most = clamp(u * 0.42, s(44), s(150))
-            local aw, ah = TableMap.fit(o.map, p.seat, right - (w / 2 + ref_w / 2 + ref * 0.62) - s(6), math.min(most, cy - ref * 0.11 - py - s(8)))
-            local bw2, bh2 = TableMap.fit(o.map, p.seat, w * 0.4, math.min(most, cy - ref * 0.45 - py - s(6)))
-            if aw * ah >= bw2 * bh2 then
-                map_w, map_h = aw, ah
-            else
-                map_w, map_h = bw2, bh2
+            local function fit(top)
+                local aw, ah = TableMap.fit(o.map, p.seat, right - (w / 2 + ref_w / 2 + ref * 0.62) - s(6), math.min(most, cy - ref * 0.11 - top - s(8)))
+                local bw2, bh2 = TableMap.fit(o.map, p.seat, w * 0.4, math.min(most, cy - ref * 0.45 - top - s(6)))
+                if aw * ah >= bw2 * bh2 then
+                    return aw, ah
+                end
+                return bw2, bh2
+            end
+            map_w, map_h = fit(py)
+            -- A narrow block has no room for the name beside the map: the map goes under the name.
+            if px + name_w > right - map_w - s(10) then
+                map_y = py + plate_h + s(6)
+                map_w, map_h = fit(map_y)
             end
             show_map = map_h >= s(30)
         end
@@ -83,8 +98,8 @@ function Blocks.magic(o)
         if match.states.initiative == i then
             badges[#badges + 1] = "star"
         end
-        local right = w - m - s(14) - (show_map and (map_w + s(10)) or 0)
-        local pw = math.max(plate_h * 2, math.min(Draw.text_width(name, plate_face) + plate_h * 1.6, w * 0.6, right - px))
+        local right = w - m - s(14) - ((show_map and map_y == py) and (map_w + s(10)) or 0)
+        local pw = math.max(plate_h * 2, math.min(name_w, right - px))
         Draw.pill(bb, px, py, pw, plate_h, Draw.INK)
         Draw.icon(bb, "heart", px + plate_h * 0.55, py + plate_h / 2, plate_h * 0.42, Draw.WHITE)
         Draw.text(bb, name, plate_face, px + plate_h * 0.95, py, pw - plate_h * 1.2, plate_h, "left", Draw.WHITE)
@@ -136,6 +151,18 @@ function Blocks.magic(o)
             Draw.text(bb, label, bf, bx, by, bw2, bh, "center", Draw.WHITE)
         end
         local strip_y = h - m - s(14) - chip_h
+        -- The pass button sits in the bottom right corner, the counters to its left.
+        local pass_w, pass_rect = 0, nil
+        if active then
+            local face = Draw.face("bold", chip_h * 0.55)
+            local bh = chip_h * 1.25
+            pass_w = Draw.text_width(o.t.pass_turn, face) + bh * 1.6
+            local bx, by = w - m - s(14) - pass_w, h - m - s(14) - bh
+            Draw.pill(bb, bx, by, pass_w, bh, Draw.INK)
+            Draw.text(bb, o.t.pass_turn, face, bx + bh * 0.5, by, pass_w - bh * 1.3, bh, "left", Draw.WHITE)
+            Draw.icon(bb, "chevron_right", bx + pass_w - bh * 0.55, by + bh / 2, bh * 0.55, Draw.WHITE)
+            pass_rect = { bx - s(6), by - s(6), pass_w + s(12), bh + s(12) }
+        end
         if p.out then
             local face = Draw.face("bold", chip_h * 0.6)
             local label = p.out_reason == "concede" and t.conceded or t.out
@@ -147,7 +174,7 @@ function Blocks.magic(o)
             if #chips > 0 then
                 local face = Draw.face("bold", chip_h * 0.5)
                 local widths, total = {}, 0
-                local room = w - 2 * (m + s(14))
+                local room = w - 2 * (m + s(14)) - (active and pass_w + s(10) or 0)
                 local shown = 0
                 for c, chip in ipairs(chips) do
                     widths[c] = Draw.chip(bb, 0, 0, chip_h, chip.icon, chip.text, { face = face, measure = true })
@@ -162,7 +189,7 @@ function Blocks.magic(o)
                 if more > 0 then
                     total = total + s(6) + Draw.chip(bb, 0, 0, chip_h, nil, more_label, { face = face, measure = true })
                 end
-                local x = w / 2 - total / 2
+                local x = active and (m + s(14)) or (w / 2 - total / 2)
                 for c = 1, shown do
                     x = x + Draw.chip(bb, x, strip_y + chip_h / 2, chip_h, chips[c].icon, chips[c].text, { face = face }) + s(6)
                 end
@@ -173,10 +200,13 @@ function Blocks.magic(o)
         end
         ctx:hit(m, strip_y - s(4), w - 2 * m, chip_h + s(8), function() o.on_markers() end)
         ctx:hit(px - s(6), py - s(6), pw + s(12), plate_h + s(12), function() o.on_menu() end)
+        if pass_rect then
+            ctx:hit(pass_rect[1], pass_rect[2], pass_rect[3], pass_rect[4], function() o.on_pass() end)
+        end
         if show_map then
             local mx = w - m - s(14) - map_w
-            TableMap.draw_small(bb, { map = o.map, seat = p.seat, match = match, i = i, x = mx, y = py, w = map_w, h = map_h })
-            ctx:hit(mx - s(6), py - s(6), map_w + s(12), map_h + s(12), function() o.on_commander() end)
+            TableMap.draw_small(bb, { map = o.map, seat = p.seat, match = match, i = i, x = mx, y = map_y, w = map_w, h = map_h })
+            ctx:hit(mx - s(6), map_y - s(6), map_w + s(12), map_h + s(12), function() o.on_commander() end)
         end
     end }
 end

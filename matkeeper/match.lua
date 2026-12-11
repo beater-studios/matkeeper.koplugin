@@ -1,5 +1,6 @@
 -- A match: players, their scores and counters, the turn, the clock, the log and undo. It knows the
 -- rules each game needs (defeat in Magic, conditions and Checkup in Pokémon) and nothing about screens.
+local Layouts = require("matkeeper/layouts")
 local Magic = require("matkeeper/games/magic")
 local Pokemon = require("matkeeper/games/pokemon")
 local Rng = require("matkeeper/rng")
@@ -114,8 +115,8 @@ function Match.new(opts)
         }
     end
     self.turn = 1
-    -- Pokémon always has a player of the turn; without the coin call, the first player starts.
-    self.current = Match.GAMES[opts.game].kind == "turn" and 1 or nil
+    -- There is always a player of the turn: the first player until a draw or a choice says otherwise.
+    self.current = 1
     self.starter = nil
     self.states = {}
     self.log = {}
@@ -399,11 +400,70 @@ function Match:eliminate(i, reason)
     p.out = true
     p.out_reason = reason
     self:add_log({ k = "out", p = i, why = reason })
+    -- In Magic, a player out during their own turn hands it to the next player still in the game.
+    if self:kind() == "score" and self.current == i then
+        local nxt = self:next_player(i)
+        if nxt ~= i then
+            self.current = nxt
+            self.turn = self.turn + 1
+            self:add_log({ k = "pass", p = nxt })
+        end
+    end
 end
 
 ---------------------------------------------------------------------------
 -- Turns, dice and coins
 ---------------------------------------------------------------------------
+
+-- The players in the order the turn goes, clockwise around the table; in the order of the cells when
+-- the saved layout does not fit the players.
+function Match:turn_order()
+    local layout = Layouts.decode(self.layout)
+    if layout and Layouts.players(layout) == #self.players then
+        return Layouts.turn_order(layout)
+    end
+    local order = {}
+    for i = 1, #self.players do
+        order[i] = i
+    end
+    return order
+end
+
+-- The next player still in the game after player i, in turn order.
+function Match:next_player(i)
+    local order = self:turn_order()
+    local at = 1
+    for n, p in ipairs(order) do
+        if p == i then
+            at = n
+        end
+    end
+    for step = 1, #order do
+        local p = order[(at - 1 + step) % #order + 1]
+        if not self.players[p].out then
+            return p
+        end
+    end
+    return i
+end
+
+-- Magic: the turn goes to the next player still in the game, and the turn count goes up.
+function Match:pass_turn_magic()
+    self:checkpoint()
+    self.current = self:next_player(self.current or 1)
+    self.turn = self.turn + 1
+    self:add_log({ k = "pass", p = self.current })
+end
+
+-- Who plays now, chosen by the players: no turn is counted.
+function Match:set_current(i)
+    if self.current == i or not self.players[i] then
+        return
+    end
+    self:checkpoint()
+    self.current = i
+    self:add_log({ k = "pass", p = i })
+end
 
 function Match:next_turn()
     self:checkpoint()
@@ -441,6 +501,8 @@ function Match:roll_for_start()
         end
         if #top == 1 then
             self.starter = top[1]
+            -- The highest roll chooses who starts, most often themselves; the menu changes it.
+            self.current = top[1]
             self:add_log({ k = "roll_start", r = rounds, w = top[1] })
             return rounds, top[1]
         end
@@ -496,9 +558,7 @@ end
 
 function Match:set_starter(i)
     self.starter = i
-    if self:kind() == "turn" then
-        self.current = i
-    end
+    self.current = i
     self:add_log({ k = "starter", p = i })
 end
 
@@ -759,7 +819,17 @@ function Match.restore(data, rng, now)
     if self:kind() == "turn" then
         self.current = players[data.current] and data.current or 1
     else
-        self.current = nil
+        -- Saved before Magic tracked whose turn it is, or with that player out: the first player in the game.
+        local current = players[data.current] and not players[data.current].out and data.current or nil
+        if not current then
+            for i, p in ipairs(players) do
+                if not p.out then
+                    current = i
+                    break
+                end
+            end
+        end
+        self.current = current or 1
     end
     self.starter = players[data.starter] and data.starter or nil
     self.states = type(data.states) == "table" and self.states or {}

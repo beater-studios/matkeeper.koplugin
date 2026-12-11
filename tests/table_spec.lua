@@ -444,6 +444,74 @@ test("every log entry of a long match reads as a sentence in every language", fu
     end
 end)
 
+test("the turn goes clockwise around the table", function()
+    eq(table.concat(Layouts.turn_order(Layouts.decode("r:p.pp.p")), " "), "1 3 4 2", "one player at each edge")
+    eq(table.concat(Layouts.turn_order(Layouts.decode("r:pp.pp")), " "), "1 2 4 3", "two by two")
+    eq(table.concat(Layouts.turn_order(Layouts.decode("r:pp.pp.pp")), " "), "1 2 4 6 5 3", "two by three")
+    eq(table.concat(Layouts.turn_order(Layouts.decode("r:p.p")), " "), "1 2", "face to face")
+end)
+
+test("Magic passes the turn to the next player still in the game, and undo brings it back", function()
+    local players = {}
+    for i = 1, 4 do
+        players[i] = { name = "P" .. i, seat = "bottom" }
+    end
+    local m = Match.new{ game = "magic", format = "commander", players = players, layout = "r:p.pp.p", rng = Rng.new(3), now = now }
+    eq(m.current, 1, "the first player starts")
+    m:pass_turn_magic()
+    eq(m.current, 3, "clockwise: from the top to the right")
+    eq(m.turn, 2, "a pass counts a turn")
+    m:eliminate(4, "concede")
+    m:pass_turn_magic()
+    eq(m.current, 2, "the player out is skipped")
+    m:undo()
+    eq(m.current, 3, "undo gives the turn back")
+    eq(m.turn, 2)
+    m:set_current(1)
+    eq(m.current, 1, "the players can choose who plays")
+    eq(m.turn, 2, "choosing does not count a turn")
+    local lines = Text.new(load_i18n().en):log_lines(m.log, { "P1", "P2", "P3", "P4" })
+    local headings = {}
+    for _, line in ipairs(lines) do
+        if line.heading then
+            headings[#headings + 1] = line.heading
+        end
+    end
+    eq(headings[#headings], "Turn 2 · P1", "the log heading names the player of the turn")
+end)
+
+test("a Magic player out during their own turn hands it on", function()
+    local players = {}
+    for i = 1, 3 do
+        players[i] = { name = "P" .. i, seat = "bottom" }
+    end
+    local m = Match.new{ game = "magic", format = "commander", players = players, layout = "r:pp.pe", rng = Rng.new(3), now = now }
+    m:eliminate(1, "concede")
+    eq(m.current, 2, "the next player plays")
+    eq(m.turn, 2, "a new turn begins")
+end)
+
+test("the start roll gives the turn to the highest roll", function()
+    local m = new_match("magic", "commander", 4, 11)
+    local _, winner = m:roll_for_start()
+    eq(m.current, winner)
+end)
+
+test("history dates say today, yesterday or the date, across months and years", function()
+    local i18n = load_i18n()
+    local text = Text.new(i18n.en)
+    local function at(year, month, day, hour, min)
+        return os.time({ year = year, month = month, day = day, hour = hour, min = min or 0 })
+    end
+    local now = at(2027, 1, 1, 0, 30)
+    eq(text:when(at(2027, 1, 1, 0, 10), now), string.format(i18n.en.today, "00:10"), "today")
+    eq(text:when(at(2026, 12, 31, 23, 50), now), string.format(i18n.en.yesterday, "23:50"), "yesterday across the year")
+    eq(text:when(at(2026, 12, 31, 0, 5), now), string.format(i18n.en.yesterday, "00:05"), "yesterday at its first minutes")
+    eq(text:when(at(2026, 12, 30, 23, 59), now), "30/12, 23:59", "the day before yesterday")
+    now = at(2027, 3, 1, 9)
+    eq(text:when(at(2027, 2, 28, 21), now), string.format(i18n.en.yesterday, "21:00"), "yesterday across the month")
+end)
+
 test("durations, joins and coin counts", function()
     local text = Text.new(load_i18n().pt)
     eq(text:duration(38), "38 min")

@@ -109,6 +109,28 @@ function Layouts.rects(layout, x, y, w, h, gap, bar)
     return cells
 end
 
+-- The players in the order the turn goes around the table: clockwise seen from above, which is to the
+-- left of each player, as Magic passes the turn. Players are numbered by their cells, as on the table.
+function Layouts.turn_order(layout)
+    local cells = Layouts.rects(layout, 0, 0, 600, 800, 8, 56)
+    local seats, k = {}, 0
+    for _, cell in ipairs(cells) do
+        if cell.kind == "p" then
+            k = k + 1
+            -- Screen coordinates grow downwards, so a growing angle turns clockwise.
+            seats[#seats + 1] = { player = k, angle = math.atan2(cell.y + cell.h / 2 - 400, cell.x + cell.w / 2 - 300) }
+        end
+    end
+    table.sort(seats, function(a, b)
+        return a.angle < b.angle
+    end)
+    local order = {}
+    for i, seat in ipairs(seats) do
+        order[i] = seat.player
+    end
+    return order
+end
+
 -- Where each player sits, so the block faces them. Cells in a band of two face the sides when the
 -- layout has three or more bands (or only one); otherwise the first band faces the top edge and the
 -- last the bottom edge. Columns always face their side.

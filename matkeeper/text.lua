@@ -21,7 +21,9 @@ function Text:when(time, now)
     local function key(t)
         return t.year * 1000 + t.yday
     end
-    local yesterday = os.date("*t", now - 86400)
+    -- The day before by the calendar: 24 hours back lands on the wrong day around a change of daylight
+    -- saving time, when a day has 23 or 25 hours. Noon is never inside the hour that moves.
+    local yesterday = os.date("*t", os.time({ year = ref.year, month = ref.month, day = ref.day - 1, hour = 12 }))
     if key(day) == key(ref) then
         return string.format(self.t.today, clock)
     elseif key(day) == key(yesterday) then

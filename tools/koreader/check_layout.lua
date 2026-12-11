@@ -107,7 +107,8 @@ local function check_hits(screen, name)
     end
 end
 
-local function check(screen, name)
+-- quiet: checked without saving a picture, for screens checked in large numbers.
+local function check(screen, name, quiet)
     drawn, cut = {}, {}
     screens = screens + 1
     UIManager:forceRePaint()
@@ -115,7 +116,9 @@ local function check(screen, name)
     for text in pairs(cut) do
         problem(string.format("%s: text cut: %s", name, text))
     end
-    Screen.bb:writePNG(out_dir .. "/" .. name:gsub("[^%w]+", "_") .. ".png")
+    if not quiet then
+        Screen.bb:writePNG(out_dir .. "/" .. name:gsub("[^%w]+", "_") .. ".png")
+    end
 end
 
 local function drew(text)
@@ -237,6 +240,56 @@ for count = 2, 6 do
     for _, layout in ipairs(Layouts.for_players(count, W, H)) do
         start(screen, "magic", count == 2 and "standard" or "commander", count, layout.id, true)
         check(screen, "layout " .. layout.id)
+    end
+end
+
+-- The pass button of whoever plays fits every block of every layout, in every language, and a tap on it
+-- hands the turn to the next player clockwise.
+for _, lang in ipairs({ "pt", "en", "es" }) do
+    screen:set_language(lang)
+    for count = 2, 6 do
+        for _, layout in ipairs(Layouts.for_players(count, W, H)) do
+            start(screen, "magic", count == 2 and "standard" or "commander", count, layout.id, false)
+            screen.match:change_counter(1, "poison", 3)
+            for i = 1, count do
+                screen.match:set_current(i)
+                screen:update_table()
+                check(screen, string.format("%s pass button %s player %d", lang, layout.id, i), true)
+            end
+        end
+    end
+end
+screen:set_language("en")
+start(screen, "magic", "commander", 4, "r:p.pp.p", false)
+UIManager:forceRePaint()
+do
+    local order = Layouts.turn_order(Layouts.decode("r:p.pp.p"))
+    for step = 1, 4 do
+        local before = screen.match.current
+        local block = screen.block_panes[before]
+        local passed = false
+        for n = #block.hits, 1, -1 do
+            local hit = block.hits[n]
+            local gx, gy = Layouts.from_local(block.seat, block.w, block.h, hit.x + hit.w / 2, hit.y + hit.h / 2)
+            local turn = screen.match.turn
+            screen:onTap(nil, { pos = Geom:new{ x = block.x + gx, y = block.y + gy } })
+            screen:close_dialog()
+            UIManager:forceRePaint()
+            if screen.match.turn == turn + 1 then
+                passed = true
+                break
+            end
+        end
+        local expected
+        for k, p in ipairs(order) do
+            if p == before then
+                expected = order[k % #order + 1]
+            end
+        end
+        if not passed or screen.match.current ~= expected then
+            problem(string.format("pass button of player %d: turn went to %s, expected %d", before, tostring(screen.match.current), expected))
+            break
+        end
     end
 end
 

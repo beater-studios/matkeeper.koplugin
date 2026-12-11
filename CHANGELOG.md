@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.3]
+
+- Whose turn it is in Magic: the player who plays has a double line around the block and a "Pass the turn" button in its corner, which hands the turn to the next player still in the game, clockwise, and counts a turn. The start roll gives the turn to the highest roll, and the table menu chooses who plays without counting a turn. Undo brings the turn back, and a player out during their turn hands it on.
+- In narrow blocks, the small table map goes under the player's name, so the name is no longer cut.
+- "Yesterday" in past matches follows the calendar, also on a day with a daylight saving change.
+
 ## [0.1.2]
 
 - Fast taps on the commander map no longer close it: a tap that arrives before the screen was redrawn now counts where it was aimed.
