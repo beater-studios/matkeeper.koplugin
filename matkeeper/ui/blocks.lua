@@ -51,11 +51,12 @@ function Blocks.magic(o)
         local m = s(2)
         local u = math.min(w, h)
         Draw.card(bb, m, m, w - 2 * m, h - 2 * m, o.roll and o.roll.winner)
-        -- Whose turn it is: a second, thick line inside the card, seen from across the table.
-        -- Read when drawing, so the block follows the turn after a pass without being built again.
+        -- Whose turn it is: a thick frame over the card's own edge, seen from across the table, outside the
+        -- margin the name, the counters and the buttons keep. Read when drawing, so the block follows the turn
+        -- after a pass without being built again.
         local active = o.on_pass and match.current == i and not p.out and not o.roll
         if active then
-            Draw.border(bb, m + s(10), m + s(10), w - 2 * m - s(20), h - 2 * m - s(20), s(4), Draw.BLACK, s(10))
+            Draw.border(bb, m + s(2), m + s(2), w - 2 * m - s(4), h - 2 * m - s(4), s(7), Draw.BLACK, s(14))
         end
         local plate_h = clamp(u * 0.12, s(26), s(34))
         local plate_face = Draw.face("bold", plate_h * 0.52)
